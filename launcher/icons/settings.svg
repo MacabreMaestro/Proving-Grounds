@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <g fill="#ffffff"><rect x="20.5" y="3" width="7" height="11" rx="1.5" transform="rotate(0 24 24)"/><rect x="20.5" y="3" width="7" height="11" rx="1.5" transform="rotate(45 24 24)"/><rect x="20.5" y="3" width="7" height="11" rx="1.5" transform="rotate(90 24 24)"/><rect x="20.5" y="3" width="7" height="11" rx="1.5" transform="rotate(135 24 24)"/><rect x="20.5" y="3" width="7" height="11" rx="1.5" transform="rotate(180 24 24)"/><rect x="20.5" y="3" width="7" height="11" rx="1.5" transform="rotate(225 24 24)"/><rect x="20.5" y="3" width="7" height="11" rx="1.5" transform="rotate(270 24 24)"/><rect x="20.5" y="3" width="7" height="11" rx="1.5" transform="rotate(315 24 24)"/>
+    <path fill-rule="evenodd" d="M24 9.5a14.5 14.5 0 1 0 0.001 0z M24 18a6 6 0 1 1 -0.001 0z"/>
+  </g>
+</svg>

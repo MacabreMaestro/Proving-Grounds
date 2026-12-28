@@ -1,0 +1,14 @@
+{
+	"studio": "Proving Grounds",
+	"games": [
+		{
+			"id": "unproven",
+			"name": "Unproven",
+			"tagline": "Build against the coming storm.",
+			"tag": "unproven-v",
+			"run": {"windows": "unproven.exe", "linux": "unproven.x86_64"},
+			"icon": "launcher/games/unproven/icon.png",
+			"banner": "launcher/games/unproven/banner.jpg"
+		}
+	]
+}
