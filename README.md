@@ -22,7 +22,7 @@ The first time you start it:
   **Open Anyway** (or right-click the app and choose **Open**).
 - **Linux**: if it doesn't start, make it runnable with `chmod +x ProvingGrounds.x86_64`.
 
-Today Unproven is published for Windows only. Linux and macOS builds will follow.
+Every game is published for Windows, Linux and macOS.
 
 ## What it does
 
@@ -34,6 +34,11 @@ Today Unproven is published for Windows only. Linux and macOS builds will follow
   is deleted and tried again at the next check.
 - **Keeps the version before the newest one.** A new version goes into a folder of its own, so the
   game being played is never written over.
+- **Gets a game for another computer.** The menu under Play, **Version for**, picks the system:
+  this computer's (the default), Windows, Linux or macOS. For another system, the button becomes
+  **Download**: the launcher downloads that system's zip and checks it, and **Show Files** then opens
+  its folder, to copy it to the computer that will run it. The choice is remembered, and while it
+  is chosen that version is kept up to date too.
 - **Updates itself** (Windows and Linux): when a new launcher is published, a bar at the top offers
   **Update Launcher**. On macOS it opens the download page instead.
 
@@ -58,8 +63,8 @@ The launcher reads two things from this repository:
    release tag prefix and the program to start. A new game is a new entry here; launchers that are
    already installed pick it up at their next check.
 2. **The releases**:
-   - A game's releases are tagged with its prefix and version (`unproven-v0.2.16`). Each holds a
-     zip for each platform (`Unproven-0.2.16-windows.zip`) and `SHA256SUMS.txt`.
+   - A game's releases are tagged with its prefix and version (`unproven-v0.2.17`). Each holds a
+     zip for each of Windows, Linux and macOS (`Unproven-0.2.17-windows.zip`) and `SHA256SUMS.txt`.
    - The launcher's own releases are tagged `launcher-v1.0.0`. They are the only ones marked
      "Latest", so the download links above always give the newest launcher.
 
@@ -69,22 +74,23 @@ that finds nothing new doesn't count against GitHub's limit for anonymous use.
 ### Publishing
 
 ```
-python tools/publish.py GAME VERSION --folder windows=PATH [--folder linux=PATH] [--zip macos=ZIP] --notes-file notes.md
+python tools/publish.py GAME VERSION --folder windows=PATH --folder linux=PATH --zip macos=ZIP --notes-file notes.md
 ```
 
-This zips the builds (marking programs runnable for Linux and macOS) and writes `SHA256SUMS.txt`.
+Every release must have all three systems: `publish.py` refuses one without. It zips the builds (marking programs runnable for Linux and macOS) and writes `SHA256SUMS.txt`.
 It then creates the release with the GitHub CLI (`gh`, signed in). `--dry-run` makes the files in
 `build/publish/` without publishing them.
 
-- **Unproven**: in the Unproven repository, run `tools/release.ps1 -NotesFile notes.md`. It
-  exports the game and calls `publish.py`.
+- **Unproven**: in the Unproven repository, commit and push, then run
+  `tools/release.ps1 -NotesFile notes.md`. It exports Windows on this computer, has GitHub Actions
+  build Linux and macOS from the same commit (about 30 minutes), and calls `publish.py`.
 - **The launcher**:
   1. Raise `config/version` in `launcher/project.godot`.
   2. Export the three presets with Godot 4.8. The export templates must be installed.
   3. Publish:
 
      ```
-     python tools/publish.py launcher 1.0.1 --file windows=build/windows/ProvingGrounds.exe --file linux=build/linux/ProvingGrounds.x86_64 --zip macos=build/macos/ProvingGrounds.zip --notes "..."
+     python tools/publish.py launcher 1.1.1 --file windows=build/windows/ProvingGrounds.exe --file linux=build/linux/ProvingGrounds.x86_64 --zip macos=build/macos/ProvingGrounds.zip --notes "..."
      ```
 
 ### Testing
@@ -94,7 +100,8 @@ python tools/test_launcher.py
 ```
 
 This runs the launcher's self test against a stand-in for GitHub on this computer: installing,
-updating, refusing damaged or unsafe downloads, being offline, uninstalling. Add
+updating, downloading the version for another system, refusing damaged or unsafe downloads, being
+offline, uninstalling. Add
 `--old OLD.exe --exported NEW.exe` (two exported launchers, the new one with a higher version) to
 also test that the launcher replaces itself.
 

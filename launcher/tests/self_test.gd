@@ -45,14 +45,34 @@ func _run() -> void:
 	_check(main._status.text == "You're up to date", "up to date (%s)" % main._status.text)
 	_check("Last checked" in main._checked.text and "Version 0.2.16" in main._checked.text, "when it last checked (%s)" % main._checked.text)
 
-	await _publish(2)   # 0.2.17 (its checksum from GitHub's digest): downloaded by itself
-	await _until(func() -> bool: return library.current("unproven") == "0.2.17" and library.job.is_empty(), "0.2.17 installed by itself")
+	# The version for another system (Linux): downloaded and kept as its zip.
+	_check(main._system_menu.get_item_text(0) == "Windows (This Computer)", "the system menu names this computer's (%s)" % main._system_menu.get_item_text(0))
+	_check(main._system_menu.selected == 0, "this computer's system is chosen at first")
+	main._system_menu.select(1)
+	main._system_menu.item_selected.emit(1)
+	_check(main._play.text == "Download" and not main._play.disabled, "for Linux the button downloads (%s)" % main._play.text)
+	_check("Download gets the Linux version" in main._status.text, "and says so (%s)" % main._status.text)
+	_check(Paths.read_json(Paths.data_dir().path_join("state.json"), {}).get("settings", {}).get("system", "") == "linux", "the choice is saved")
+	main._on_play()
+	await library.installed
+	await get_tree().process_frame
+	var linux := library.folder("unproven", "0.2.16", "linux")
+	_check(library.current("unproven", "linux") == "0.2.16" and library.current("unproven") == "0.2.16", "the Linux version is there beside this computer's")
+	_check(Array(DirAccess.get_files_at(linux)) == ["Unproven-0.2.16-linux.zip"], "kept as its zip (%s)" % [DirAccess.get_files_at(linux)])
+	_check(main._play.text == "Show Files" and "is downloaded" in main._status.text, "then the button shows it (%s; %s)" % [main._play.text, main._status.text])
+
+	await _publish(2)   # 0.2.17 (its checksum from GitHub's digest): downloaded by itself, for both systems
+	await _until(func() -> bool: return library.current("unproven") == "0.2.17" and library.current("unproven", "linux") == "0.2.17" and library.job.is_empty(), "0.2.17 installed by itself, for Windows and Linux")
 	_check(DirAccess.dir_exists_absolute(library.folder("unproven", "0.2.16")), "the version before is kept")
+	main._system_menu.select(0)
+	main._system_menu.item_selected.emit(0)
+	_check(main._play.text == "Play", "back to this computer's system: Play (%s)" % main._play.text)
 
 	await _publish(3)   # 0.2.18 (its checksum from SHA256SUMS.txt)
 	await _until(func() -> bool: return library.current("unproven") == "0.2.18" and library.job.is_empty(), "0.2.18 installed by itself")
 	_check(not DirAccess.dir_exists_absolute(library.folder("unproven", "0.2.16")), "only two versions are kept")
-	_check(library.state.games.unproven.versions == ["0.2.17", "0.2.18"], "and remembered (%s)" % [library.state.games.unproven.versions])
+	_check(library._record("unproven", "windows").versions == ["0.2.17", "0.2.18"], "and remembered (%s)" % [library._record("unproven", "windows").versions])
+	_check(library.current("unproven", "linux") == "0.2.17", "the Linux version is only kept up to date while it is chosen")
 
 	await _publish(4)   # 0.2.19: its download doesn't match its checksum
 	await _until(func() -> bool: return library.errors.has("unproven") and library.job.is_empty(), "a damaged download is refused")
@@ -99,6 +119,9 @@ func _helpers() -> void:
 		_check(not Paths.safe_entry(bad), "zip entry %s refused" % bad)
 	_check(Paths.safe_entry("data/x.pck") and Paths.safe_entry("Unproven.app/Contents/MacOS/Unproven"), "ordinary zip entries allowed")
 	_check(Paths.ago(30) == "just now" and Paths.ago(61) == "1 minute ago" and Paths.ago(7300) == "2 hours ago", "times ago")
+	var old := Library.upgraded({"games": {"unproven": {"current": "0.2.16", "versions": ["0.2.16"]}}})
+	_check(old.games == {"unproven": {Paths.platform(): {"current": "0.2.16", "versions": ["0.2.16"]}}} and old.settings == {}, "what launcher 1.0.0 saved is read (%s)" % [old])
+	_check(Library.upgraded(null).games == {} and Library.upgraded({"games": {"x": 3}}).games == {}, "a broken state file is read as empty")
 	var text: String = main._bbcode("## New\n- **Ladders** and `code`\n  - inner [x]")
 	_check(text == "[b]New[/b]\n•  [b]Ladders[/b] and [color=#f2c98a]code[/color]\n  •  inner [lb]x]", "notes as BBCode (%s)" % text)
 

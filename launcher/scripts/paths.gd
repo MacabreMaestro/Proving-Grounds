@@ -16,6 +16,15 @@ static func platform() -> String:
 			return "linux"
 
 
+## The systems games are published for, in the order the launcher lists them.
+const SYSTEMS := ["windows", "linux", "macos"]
+
+
+## How a system is named to people: "Windows", "Linux", "macOS".
+static func system_name(system: String) -> String:
+	return {"windows": "Windows", "linux": "Linux", "macos": "macOS"}.get(system, system)
+
+
 ## The value of a command line option `--name=value`, or "" (after `--`, or before it).
 static func arg(name: String) -> String:
 	for one in OS.get_cmdline_user_args() + OS.get_cmdline_args():

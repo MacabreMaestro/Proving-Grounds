@@ -60,6 +60,11 @@ static func theme() -> Theme:
 	for state in [&"normal", &"hover", &"pressed", &"hover_pressed", &"focus"]:
 		t.set_stylebox(state, &"CheckBox", box(Color.TRANSPARENT, 4, 4.0))
 	t.set_stylebox(&"panel", &"PopupPanel", box(Color("141922"), 10, 22.0, BORDER, 1))
+	t.set_stylebox(&"panel", &"PopupMenu", box(Color("141922"), 6, 6.0, BORDER, 1))
+	t.set_stylebox(&"hover", &"PopupMenu", box(Color(1, 1, 1, 0.08), 4))
+	t.set_color(&"font_color", &"PopupMenu", TEXT)
+	t.set_color(&"font_hover_color", &"PopupMenu", Color.WHITE)
+	t.set_constant(&"v_separation", &"PopupMenu", 10)
 	t.set_stylebox(&"panel", &"AcceptDialog", box(Color("141922"), 10, 18.0, BORDER, 1))
 	t.set_stylebox(&"background", &"ProgressBar", box(Color(1, 1, 1, 0.10), 3))
 	t.set_stylebox(&"fill", &"ProgressBar", box(ACCENT, 3))

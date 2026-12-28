@@ -52,6 +52,7 @@ class Fixtures:
         self.launcher_release = None
 
     def game(self, version, program, digest=False, wrong_sum=False, escape=False):
+        """A release with a Windows zip (`program` as unproven.exe) and a Linux zip (a stand-in)."""
         name = "Unproven-%s-windows.zip" % version
         path = os.path.join(self.files, version, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -61,10 +62,15 @@ class Fixtures:
             if escape:
                 z.writestr("../evil.txt", "outside")
         real = sha256(path)
+        linux_name = "Unproven-%s-linux.zip" % version
+        linux = os.path.join(self.files, version, linux_name)
+        with zipfile.ZipFile(linux, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("unproven.x86_64", "a stand-in for the Linux game " + version)
         sums = os.path.join(self.files, version, "SHA256SUMS.txt")
         with open(sums, "w", newline="\n") as f:
             f.write("%s  %s\n" % ("0" * 64 if wrong_sum else real, name))
-        assets = [(name, path, real if digest else None), ("SHA256SUMS.txt", sums, None)]
+            f.write("%s  %s\n" % (sha256(linux), linux_name))
+        assets = [(name, path, real if digest else None), (linux_name, linux, None), ("SHA256SUMS.txt", sums, None)]
         self.releases.append(("unproven-v" + version, assets, "## Unproven %s\n- Test release **%s**." % (version, version)))
 
     def listing(self):

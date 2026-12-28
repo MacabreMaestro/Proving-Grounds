@@ -5,6 +5,9 @@ extends Control
 ## open and puts them in place (Library). Play starts the game; if it isn't installed yet, Play
 ## downloads it first and then starts it.
 ##
+## The system menu under Play picks which system's version of a game to get: this computer's (the
+## default), or another's, which is downloaded as its zip to copy to a computer that runs it.
+##
 ## For tests: `--data-dir=` (where it keeps things), `--feed=` (a test server for GitHub),
 ## `--self-test` (runs tests/self_test.gd), `--shot=file.png` (a picture of the window, then quits),
 ## `--quit-after=seconds`, `--update-launcher` (updates the launcher as soon as it may).
@@ -18,13 +21,14 @@ var _rail_icons := {}          # id -> RailIcon
 var _art := {}                 # "<id>/<kind>" -> Texture2D, or null while being fetched
 var _play_when_installed := ""
 var _restart_pending := false
-var _tried := {}               # id -> Feed.last_tried when an update of it was last begun
+var _tried := {}               # Library.key(id, system) -> Feed.last_tried when an update of it was last begun
 var _was_playing := false
 
 var _banner: TextureRect
 var _title: Label
 var _tagline: Label
 var _play: Button
+var _system_menu: OptionButton
 var _progress: ProgressBar
 var _status: Label
 var _checked: Label
@@ -245,6 +249,27 @@ func _build_stage() -> Control:
 	_play.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_play.pressed.connect(_on_play)
 	center.add_child(_play)
+	var systems := HBoxContainer.new()
+	systems.add_theme_constant_override(&"separation", 10)
+	center.add_child(systems)
+	var systems_label := _small("Version for")
+	systems_label.add_theme_font_size_override(&"font_size", 14)
+	systems_label.add_theme_color_override(&"font_color", Color("d6dde8"))
+	systems_label.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.6))
+	systems_label.add_theme_constant_override(&"shadow_outline_size", 4)
+	systems.add_child(systems_label)
+	_system_menu = OptionButton.new()
+	_system_menu.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_system_menu.tooltip_text = "The system to get the game for. Another system's version is downloaded to copy to a computer that runs it."
+	for system: String in Paths.SYSTEMS:
+		var label := Paths.system_name(system)
+		_system_menu.add_item(label + (" (This Computer)" if system == Paths.platform() else ""))
+	_system_menu.select(Paths.SYSTEMS.find(_system()))
+	_system_menu.item_selected.connect(func(index: int) -> void:
+		library.set_setting("system", Paths.SYSTEMS[index])
+		_refresh()
+		_auto_update())
+	systems.add_child(_system_menu)
 	_progress = ProgressBar.new()
 	_progress.show_percentage = false
 	_progress.custom_minimum_size = Vector2(340.0, 6.0)
@@ -370,7 +395,9 @@ func _build_settings() -> void:
 	_open_folder = Button.new()
 	_open_folder.text = "Open Game Folder"
 	_open_folder.pressed.connect(func() -> void:
-		OS.shell_open(library.folder(str(chosen.id), library.current(str(chosen.id)))))
+		var id := str(chosen.id)
+		var system := _system() if library.current(id, _system()) != "" else Paths.platform()
+		OS.shell_open(library.folder(id, library.current(id, system), system)))
 	buttons.add_child(_open_folder)
 	_uninstall = Button.new()
 	_uninstall.text = "Uninstall"
@@ -401,11 +428,15 @@ func _open_settings() -> void:
 	_auto_box.set_pressed_no_signal(bool(library.setting("auto_update", true)))
 	_minimize_box.set_pressed_no_signal(bool(library.setting("minimize", true)))
 	var id := str(chosen.get("id", ""))
-	var have := library.current(id)
+	var lines: Array[String] = []
+	for system: String in Paths.SYSTEMS:
+		var have := library.current(id, system)
+		if have != "":
+			lines.append("%s: version %s, in %s" % [Paths.system_name(system), have, library.folder(id, have, system)])
 	_game_header.text = str(chosen.get("name", ""))
-	_game_detail.text = ("Installed: version %s, in %s" % [have, library.folder(id, have)]) if have != "" else "Not installed."
-	_open_folder.disabled = have == ""
-	_uninstall.disabled = have == "" or library.is_running(id) or library.job.get("id", "") == id
+	_game_detail.text = "\n".join(lines) if not lines.is_empty() else "Not installed."
+	_open_folder.disabled = lines.is_empty()
+	_uninstall.disabled = lines.is_empty() or library.is_running(id) or library.job.get("id", "") == id
 	_settings.popup_centered()
 	_settings.size.y = 0   # as tall as what is in it
 	_settings.popup_centered()
@@ -469,12 +500,15 @@ func _refresh() -> void:
 		return
 	var id := str(chosen.id)
 	var name := str(chosen.get("name", id))
-	var have := library.current(id)
+	var system := _system()
+	var here := system == Paths.platform()   # off: the version for another computer, kept as a zip
+	var system_name := Paths.system_name(system)
+	var have := library.current(id, system)
 	var release: Dictionary = feed.releases.get(id, {})
 	var latest := str(release.get("version", ""))
-	var offered := (release.get("files", {}) as Dictionary).has(Paths.platform())
-	var job: Dictionary = library.job if library.job.get("id", "") == id else {}
-	var running := library.is_running(id)
+	var offered := (release.get("files", {}) as Dictionary).has(system)
+	var job: Dictionary = library.job if library.job.get("id", "") == id and library.job.get("system", "") == system else {}
+	var running := here and library.is_running(id)
 	var newer := have != "" and latest != "" and offered and Paths.newer(latest, have)
 	var auto := bool(library.setting("auto_update", true))
 	# The big button.
@@ -482,13 +516,13 @@ func _refresh() -> void:
 		_play.text = "Playing"
 		_play.disabled = true
 	elif have != "":
-		_play.text = "Play"
+		_play.text = "Play" if here else "Show Files"
 		_play.disabled = false
 	elif not job.is_empty():
-		_play.text = "Installing" if job.phase != "download" else "Downloading"
+		_play.text = "Installing" if job.phase != "download" and here else "Downloading"
 		_play.disabled = true
 	else:
-		_play.text = "Play"
+		_play.text = "Play" if here else "Download"
 		_play.disabled = not offered or not library.job.is_empty()
 	# What is going on.
 	_progress.visible = not job.is_empty()
@@ -507,24 +541,30 @@ func _refresh() -> void:
 			_:
 				_progress.value = 1.0
 				status = "Installing %s %s…" % [name, job.version]
-	elif library.errors.has(id):
-		status = str(library.errors[id])
+	elif library.errors.has(Library.key(id, system)):
+		status = str(library.errors[Library.key(id, system)])
 		color = Style.BAD
 	elif running:
 		status = "%s %s is running." % [name, have]
 	elif newer:
 		status = ("Update %s is coming: it downloads by itself." if auto else "Update available: %s") % latest
 		color = Style.WARNING
+	elif have != "" and not here:
+		status = "The %s version %s is downloaded, to copy to a %s computer. Show Files opens its folder." % [
+			system_name, have, system_name]
 	elif have != "" and feed.last_checked > 0.0 and latest != "":
 		status = "You're up to date"
 		color = Style.GOOD
 	elif have != "":
 		status = "Ready to play"
 	elif latest != "" and not offered:
-		status = "%s isn't available for this system yet." % name
+		status = "%s isn't available for %s yet." % [name, system_name]
 	elif latest != "":
-		var size := int((release.files as Dictionary)[Paths.platform()].get("size", 0))
-		status = "Not installed yet. Play downloads it (%s) and starts it." % Paths.size_text(size)
+		var size := Paths.size_text(int((release.files as Dictionary)[system].get("size", 0)))
+		if here:
+			status = "Not installed yet. Play downloads it (%s) and starts it." % size
+		else:
+			status = "Download gets the %s version (%s), to copy to a %s computer." % [system_name, size, system_name]
 	elif feed.checking:
 		status = "Looking for %s…" % name
 	elif feed.last_checked > 0.0:
@@ -543,7 +583,7 @@ func _refresh() -> void:
 
 func _checked_text() -> String:
 	var id := str(chosen.get("id", ""))
-	var have := library.current(id)
+	var have := library.current(id, _system())
 	var parts: Array[String] = []
 	if have != "":
 		parts.append("Version %s" % have)
@@ -644,6 +684,15 @@ func _fetch_art(path: String, cached: String, key: String) -> void:
 
 func _on_play() -> void:
 	var id := str(chosen.get("id", ""))
+	var system := _system()
+	if system != Paths.platform():   # another computer's version: download it, or show it
+		var have := library.current(id, system)
+		var release: Dictionary = feed.releases.get(id, {})
+		if have != "":
+			OS.shell_open(library.folder(id, have, system))
+		elif not release.is_empty() and library.job.is_empty():
+			library.install(chosen, release, system)
+		return
 	if library.current(id) == "":   # not installed: download it, then play
 		var release: Dictionary = feed.releases.get(id, {})
 		if release.is_empty() or not library.job.is_empty():
@@ -659,11 +708,11 @@ func _on_play() -> void:
 func _on_download_update() -> void:
 	var release: Dictionary = feed.releases.get(str(chosen.get("id", "")), {})
 	if not release.is_empty() and library.job.is_empty():
-		library.install(chosen, release)
+		library.install(chosen, release, _system())
 
 
-func _on_installed(id: String) -> void:
-	if id == _play_when_installed:
+func _on_installed(id: String, system: String) -> void:
+	if id == _play_when_installed and system == Paths.platform():
 		_play_when_installed = ""
 		if id == str(chosen.get("id", "")):
 			_on_play()
@@ -687,21 +736,27 @@ func _on_feed_updated() -> void:
 			_update_launcher()
 
 
-## Downloads the next new version of an installed game, one at a time. One that failed is tried
-## again after the next check, not straight away.
+## Downloads the next new version of an installed game, one at a time: for this computer, and for
+## the system chosen under Play if that is another one. One that failed is tried again after the
+## next check, not straight away.
 func _auto_update() -> void:
 	if not bool(library.setting("auto_update", true)) or not library.job.is_empty() or feed.checking:
 		return
+	var systems: Array[String] = [Paths.platform()]
+	if _system() != Paths.platform():
+		systems.append(_system())
 	for game: Dictionary in feed.games():
 		var id := str(game.id)
-		var have := library.current(id)
 		var release: Dictionary = feed.releases.get(id, {})
-		if have == "" or release.is_empty() or float(_tried.get(id, -1.0)) == feed.last_tried:
-			continue
-		if (release.files as Dictionary).has(Paths.platform()) and Paths.newer(str(release.version), have):
-			_tried[id] = feed.last_tried
-			library.install(game, release)
-			return
+		for system in systems:
+			var have := library.current(id, system)
+			var key := Library.key(id, system)
+			if have == "" or release.is_empty() or float(_tried.get(key, -1.0)) == feed.last_tried:
+				continue
+			if (release.files as Dictionary).has(system) and Paths.newer(str(release.version), have):
+				_tried[key] = feed.last_tried
+				library.install(game, release, system)
+				return
 
 
 func _update_launcher() -> void:
@@ -740,6 +795,12 @@ func _tick() -> void:
 		get_window().mode = Window.MODE_WINDOWED   # the game was closed: back to the launcher
 		get_window().grab_focus()
 	_was_playing = playing
+
+
+## The system chosen under Play: this computer's unless another was picked.
+func _system() -> String:
+	var system := str(library.setting("system", Paths.platform()))
+	return system if system in Paths.SYSTEMS else Paths.platform()
 
 
 func _own_version() -> String:

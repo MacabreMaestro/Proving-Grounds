@@ -4,7 +4,7 @@
                             [--zip PLATFORM=ZIP]... [--notes TEXT | --notes-file FILE] [--replace] [--dry-run]
 
 GAME is an id from launcher/catalog.json ("unproven"), or "launcher". PLATFORM is windows, linux or
-macos. What is given for each platform becomes one zip:
+macos, and every release has all three. What is given for each platform becomes one zip:
   --folder  a whole exported game folder (its files at the top of the zip);
   --file    a single program (the launcher);
   --zip     a zip that is already right (Godot's macOS export), taken as it is.
@@ -122,6 +122,9 @@ def main():
         fail("nothing to publish: give --folder, --file or --zip")
     if len(given) != len(set(given)):
         fail("a platform was given twice")
+    missing = [platform for platform in PLATFORMS if platform not in given]
+    if missing:   # every release is for every system the launcher runs on
+        fail("this release has no %s version: give all of windows, linux and macos" % " or ".join(missing))
 
     out = os.path.join(ROOT, "build", "publish", tag)
     shutil.rmtree(out, ignore_errors=True)

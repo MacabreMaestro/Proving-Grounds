@@ -6,18 +6,22 @@ class_name Library extends Node
 ## never replaces a working game. The last two versions are kept (the one before is there to go
 ## back to); older ones are deleted. Every download is checked against its SHA-256 before it is
 ## unpacked, and a zip with a file that would land outside its folder is refused.
+##
+## A game can also be downloaded for another system, to copy to a computer that runs it. That
+## download is checked the same way but kept as its zip, in games/<id>/<system>/<version>/: a zip
+## keeps which files are programs, which unpacking it on Windows would lose.
 
 signal changed                      ## what is installed, being installed or running changed
-signal installed(id: String)        ## a version of a game was just put in place
+signal installed(id: String, system: String)   ## a version of a game was just put in place
 
 const KEEP := 2                     # versions of a game kept
 const STALLED := 60.0               # seconds without a byte before a download is given up
 
-## What is installed, and the settings: see _ready().
+## What is installed, and the settings. games: {<id>: {<system>: {current, versions}}}; see _ready().
 var state := {}
-## The download under way, or {}: {id, version, phase ("download", "verify", "unpack"), done, total}.
+## The download under way, or {}: {id, system, version, phase ("download", "verify", "unpack"), done, total}.
 var job := {}
-## Why the last try at installing a game failed, by game id.
+## Why the last try at installing a game failed, by key(id, system).
 var errors := {}
 
 var _http: HTTPRequest
@@ -31,11 +35,7 @@ signal _unpacked(problem: String)
 
 
 func _ready() -> void:
-	state = Paths.read_json(_state_path(), {})
-	if not state.get("games") is Dictionary:
-		state.games = {}
-	if not state.get("settings") is Dictionary:
-		state.settings = {}
+	state = upgraded(Paths.read_json(_state_path(), {}))
 	_http = HTTPRequest.new()
 	_http.use_threads = true
 	_http.download_chunk_size = 256 * 1024
@@ -71,13 +71,40 @@ func set_setting(key: String, value: Variant) -> void:
 	_save()
 
 
-## The version of a game that plays, or "".
-func current(id: String) -> String:
-	return str(state.games.get(id, {}).get("current", ""))
+## What was saved, in today's form. Launcher 1.0.0 kept {current, versions} of each game, for this
+## computer's system only.
+static func upgraded(saved: Variant) -> Dictionary:
+	var fresh: Dictionary = saved if saved is Dictionary else {}
+	if not fresh.get("games") is Dictionary:
+		fresh.games = {}
+	if not fresh.get("settings") is Dictionary:
+		fresh.settings = {}
+	for id: String in fresh.games.keys():
+		var record: Variant = fresh.games[id]
+		if not record is Dictionary:
+			fresh.games.erase(id)
+		elif (record as Dictionary).has("current"):
+			fresh.games[id] = {Paths.platform(): record}
+	return fresh
 
 
-func folder(id: String, version: String) -> String:
-	return Paths.data_dir().path_join("games").path_join(id).path_join(version)
+## The version of a game installed for `system` (this computer's by default), or "".
+func current(id: String, system := Paths.platform()) -> String:
+	return str(_record(id, system).get("current", ""))
+
+
+## Where a version of a game for `system` is. This computer's versions are unpacked there; the
+## others are their zip.
+func folder(id: String, version: String, system := Paths.platform()) -> String:
+	var base := Paths.data_dir().path_join("games").path_join(id)
+	if system != Paths.platform():
+		base = base.path_join(system)
+	return base.path_join(version)
+
+
+## The key of errors for a game on a system.
+static func key(id: String, system := Paths.platform()) -> String:
+	return id if system == Paths.platform() else "%s/%s" % [id, system]
 
 
 ## The program that starts a version of a game, or "" if it isn't there.
@@ -127,39 +154,44 @@ func play(game: Dictionary) -> int:
 	return pid
 
 
-## Downloads, checks and unpacks a release of a game, then makes it the current version.
-func install(game: Dictionary, release: Dictionary) -> void:
+## Downloads and checks a release of a game for `system`, puts it in place (unpacked, if it is for
+## this computer), then makes it the current version.
+func install(game: Dictionary, release: Dictionary, system := Paths.platform()) -> void:
 	var id := str(game.id)
 	if not job.is_empty():
 		return
-	errors.erase(id)
-	var into := folder(id, str(release.version))
-	var problem := await _fetch(id, release, into)
+	errors.erase(key(id, system))
+	var into := folder(id, str(release.version), system)
+	var problem := await _fetch(id, release, into, system)
 	if problem == "":
-		var record: Dictionary = state.games.get(id, {"versions": []})
+		var games: Dictionary = state.games.get(id, {})
+		var record: Dictionary = games.get(system, {"versions": []})
 		var versions: Array = record.get("versions", [])
 		if not str(release.version) in versions:
 			versions.append(str(release.version))
 		record.versions = versions
 		record.current = str(release.version)
-		state.games[id] = record
-		_prune(id)
+		games[system] = record
+		state.games[id] = games
+		_prune(id, system)
 		_save()
 	else:
-		errors[id] = problem
+		errors[key(id, system)] = problem
 	job = {}
 	changed.emit()
 	if problem == "":
-		installed.emit(id)
+		installed.emit(id, system)
 
 
-## Deletes every version of a game. Its saves are the game's own, elsewhere: they stay.
+## Deletes every version of a game, for every system. Its saves are the game's own, elsewhere: they stay.
 func uninstall(id: String) -> bool:
 	if is_running(id) or job.get("id", "") == id:
 		return false
 	var gone := Paths.remove_tree(Paths.data_dir().path_join("games").path_join(id))
 	state.games.erase(id)
-	errors.erase(id)
+	for one: String in errors.keys():
+		if one == id or one.begins_with(id + "/"):
+			errors.erase(one)
 	_save()
 	changed.emit()
 	return gone
@@ -173,7 +205,7 @@ func replace_launcher(release: Dictionary) -> String:
 	if not OS.has_feature("template") or Paths.platform() == "macos":
 		return "This launcher can't update itself here. Download the new one from GitHub."
 	var into := Paths.data_dir().path_join("launcher").path_join(str(release.version))
-	var problem := await _fetch(Feed.LAUNCHER, release, into)
+	var problem := await _fetch(Feed.LAUNCHER, release, into, Paths.platform())
 	job = {}
 	changed.emit()
 	if problem != "":
@@ -208,12 +240,14 @@ static func tidy_after_update() -> void:
 			DirAccess.remove_absolute(old)
 
 
-## Download, check and unpack `release` (for this platform) into `into`: why it failed, or "".
-func _fetch(id: String, release: Dictionary, into: String) -> String:
-	var asset: Dictionary = (release.get("files", {}) as Dictionary).get(Paths.platform(), {})
+## Downloads `release` for `system` and checks it, then unpacks it into `into` (for this computer)
+## or puts its zip there (for another system): why it failed, or "".
+func _fetch(id: String, release: Dictionary, into: String, system: String) -> String:
+	var asset: Dictionary = (release.get("files", {}) as Dictionary).get(system, {})
 	if asset.is_empty():
-		return "This version has no download for this computer's system."
-	job = {"id": id, "version": str(release.version), "phase": "download", "done": 0, "total": int(asset.get("size", 0))}
+		return "This version has no download for %s." % Paths.system_name(system)
+	job = {"id": id, "system": system, "version": str(release.version), "phase": "download", "done": 0,
+		"total": int(asset.get("size", 0))}
 	changed.emit()
 	var sha := str(asset.get("sha256", ""))
 	if sha == "" and str(release.get("sums_url", "")) != "":
@@ -242,7 +276,7 @@ func _fetch(id: String, release: Dictionary, into: String) -> String:
 		job.phase = "verify"
 		changed.emit()
 		_thread = Thread.new()
-		_thread.start(_unpack.bind(part, sha, into))
+		_thread.start(_unpack.bind(part, sha, into, system == Paths.platform()))
 		problem = await _unpacked
 		_thread.wait_to_finish()
 		_thread = null
@@ -267,16 +301,33 @@ func _sum_of(url: String, name: String) -> String:
 	return sha
 
 
-## On a thread of its own: checks the download, then unpacks it beside `into` and renames it into
-## place. Says what happened with _unpacked.
-func _unpack(zip_path: String, sha: String, into: String) -> void:
+## On a thread of its own: checks the download, then unpacks it beside `into` (or only moves it
+## there, if `unpack` is off) and renames that into place. Says what happened with _unpacked.
+func _unpack(zip_path: String, sha: String, into: String, unpack: bool) -> void:
 	var problem := ""
 	if FileAccess.get_sha256(zip_path) != sha:
 		problem = "The download was damaged (its checksum doesn't match). It is tried again at the next check."
-	else:
+	elif unpack:
 		_set_phase.call_deferred("unpack")
 		problem = _unzip(zip_path, into)
+	else:
+		problem = _keep_zip(zip_path, into)
 	_unpacked.emit.call_deferred(problem)
+
+
+## Puts a checked download, as it is, into a folder `into` of its own.
+static func _keep_zip(zip_path: String, into: String) -> String:
+	var fresh := into + ".partial"
+	Paths.remove_tree(fresh)
+	DirAccess.make_dir_recursive_absolute(fresh)
+	if DirAccess.rename_absolute(zip_path, fresh.path_join(zip_path.get_file().trim_suffix(".part"))) != OK:
+		Paths.remove_tree(fresh)
+		return "The download couldn't be put in place."
+	Paths.remove_tree(into)
+	if DirAccess.rename_absolute(fresh, into) != OK:
+		Paths.remove_tree(fresh)
+		return "The download couldn't be put in place."
+	return ""
 
 
 func _set_phase(phase: String) -> void:
@@ -335,18 +386,24 @@ static func _mark_programs(base: String) -> void:
 			OS.execute("chmod", ["-R", "+x", base.path_join(dir).path_join("Contents/MacOS")])
 
 
-## Deletes all but the newest KEEP versions of a game, except one that is running.
-func _prune(id: String) -> void:
-	var record: Dictionary = state.games[id]
+## Deletes all but the newest KEEP versions of a game for a system, except one that is running.
+func _prune(id: String, system: String) -> void:
+	var record := _record(id, system)
 	var versions: Array = record.versions
 	versions.sort_custom(func(a: String, b: String) -> bool: return Paths.newer(b, a))
 	while versions.size() > KEEP:
 		var oldest: String = versions[0]
-		if is_running(id) and oldest != record.current:
+		if system == Paths.platform() and is_running(id) and oldest != record.current:
 			break   # it may be the one playing: deleted next time
-		Paths.remove_tree(folder(id, oldest))
+		Paths.remove_tree(folder(id, oldest, system))
 		versions.remove_at(0)
 	record.versions = versions
+
+
+## What is installed of a game for a system: {current, versions}, or {}.
+func _record(id: String, system: String) -> Dictionary:
+	var games: Variant = state.games.get(id, {})
+	return (games as Dictionary).get(system, {}) if games is Dictionary else {}
 
 
 func _save() -> void:
