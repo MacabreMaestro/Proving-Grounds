@@ -33,6 +33,8 @@ var _progress: ProgressBar
 var _status: Label
 var _checked: Label
 var _check_now: Button
+var _check_updates: Button   # in Settings
+var _check_result: Label     # what Check for Updates found
 var _update_button: Button
 var _notes_title: Label
 var _notes_date: Label
@@ -293,7 +295,7 @@ func _build_stage() -> Control:
 	_checked.add_theme_color_override(&"font_shadow_color", Color(0, 0, 0, 0.6))
 	_checked.add_theme_constant_override(&"shadow_outline_size", 4)
 	line.add_child(_checked)
-	_check_now = _link("Check Now")
+	_check_now = _link("Check for Updates")
 	_check_now.pressed.connect(func() -> void: feed.check())
 	line.add_child(_check_now)
 	_update_button = _link("Download Update")
@@ -382,6 +384,20 @@ func _build_settings() -> void:
 	_minimize_box.text = "Minimize the Launcher While Playing"
 	_minimize_box.toggled.connect(func(on: bool) -> void: library.set_setting("minimize", on))
 	column.add_child(_minimize_box)
+	var checking := HBoxContainer.new()
+	checking.add_theme_constant_override(&"separation", 12)
+	column.add_child(checking)
+	_check_updates = Button.new()
+	_check_updates.text = "Check for Updates"
+	_check_updates.tooltip_text = "Looks for new versions of the games and of the launcher now."
+	_check_updates.pressed.connect(check_for_updates)
+	checking.add_child(_check_updates)
+	_check_result = _small("")
+	_check_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_check_result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_check_result.custom_minimum_size.x = 250.0   # a wrapping label needs a width, or it grows tall
+	_check_result.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	checking.add_child(_check_result)
 	column.add_child(HSeparator.new())
 	_game_header = _heading("")
 	column.add_child(_game_header)
@@ -424,7 +440,42 @@ func _build_settings() -> void:
 	add_child(_confirm)
 
 
+## Checks now (Settings → Check for Updates); what it found shows beside the button.
+func check_for_updates() -> void:
+	feed.check()
+	_fill_check_result()
+
+
+func _fill_check_result() -> void:
+	if _check_result == null:
+		return
+	_check_updates.disabled = feed.checking
+	if feed.checking:
+		_check_result.text = "Checking…"
+		return
+	if feed.error != "":
+		_check_result.text = "Couldn't check: %s" % feed.error
+		return
+	if feed.last_checked <= 0.0:
+		_check_result.text = ""
+		return
+	var found: Array[String] = []
+	for game: Dictionary in feed.games():
+		var id := str(game.id)
+		var have := library.current(id, Paths.platform())
+		var release: Dictionary = feed.releases.get(id, {})
+		if have != "" and not release.is_empty() and Paths.newer(str(release.version), have):
+			var job: bool = library.job.get("id", "") == id
+			found.append("%s %s%s" % [game.get("name", id), release.version, " is downloading" if job else " is available"])
+	var own: Dictionary = feed.releases.get(Feed.LAUNCHER, {})
+	if not own.is_empty() and Paths.newer(str(own.version), _own_version()):
+		found.append("Launcher %s is available" % own.version)
+	var when := Paths.ago(Time.get_unix_time_from_system() - feed.last_checked)
+	_check_result.text = ("%s. Checked %s." % ["; ".join(found), when]) if not found.is_empty() else "Everything is up to date. Checked %s." % when
+
+
 func _open_settings() -> void:
+	_fill_check_result()
 	_auto_box.set_pressed_no_signal(bool(library.setting("auto_update", true)))
 	_minimize_box.set_pressed_no_signal(bool(library.setting("minimize", true)))
 	var id := str(chosen.get("id", ""))
@@ -497,6 +548,7 @@ func _refresh() -> void:
 		_checked.text = _checked_text()
 		_update_button.visible = false
 		_notes_card.visible = false
+		_fill_check_result()
 		return
 	var id := str(chosen.id)
 	var name := str(chosen.get("name", id))
@@ -576,6 +628,7 @@ func _refresh() -> void:
 	_status.add_theme_color_override(&"font_color", color)
 	_checked.text = _checked_text()
 	_check_now.disabled = feed.checking
+	_fill_check_result()
 	_update_button.visible = newer and not auto and library.job.is_empty()
 	_fill_notes(release)
 	_fill_notice()

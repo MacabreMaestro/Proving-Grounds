@@ -27,7 +27,8 @@ Every game is published for Windows, Linux and macOS.
 ## What it does
 
 - **Checks for new versions** when it starts, then every 30 minutes, and when you press
-  **Check Now**. "Last checked" under the Play button says when it last checked.
+  **Check for Updates** (under the Play button, or in Settings, which also says what it found for
+  each game and for the launcher). "Last checked" under the Play button says when it last checked.
 - **Downloads updates while it is open**, in the background; you can keep playing the version you
   have until the new one is ready. Settings → **Download Updates Automatically** turns this off.
 - **Checks every download** against its SHA-256 checksum before installing it. A damaged download

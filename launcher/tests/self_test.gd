@@ -44,6 +44,16 @@ func _run() -> void:
 	main._refresh()
 	_check(main._status.text == "You're up to date", "up to date (%s)" % main._status.text)
 	_check("Last checked" in main._checked.text and "Version 0.2.16" in main._checked.text, "when it last checked (%s)" % main._checked.text)
+	main._open_settings()
+	_check(main._check_result.text.begins_with("Everything is up to date"), "Settings: up to date (%s)" % main._check_result.text)
+	var tried := feed.last_tried
+	await _frames(65)
+	main.check_for_updates()
+	_check(main._check_updates.disabled and main._check_result.text == "Checking…", "Check for Updates checks at once (%s)" % main._check_result.text)
+	await _settled()
+	_check(feed.last_tried > tried and not main._check_updates.disabled and main._check_result.text.begins_with("Everything is up to date"),
+		"and says what it found (%s)" % main._check_result.text)
+	main._settings.hide()
 
 	# The version for another system (Linux): downloaded and kept as its zip.
 	_check(main._system_menu.get_item_text(0) == "Windows (This Computer)", "the system menu names this computer's (%s)" % main._system_menu.get_item_text(0))
@@ -156,3 +166,4 @@ func _until(test: Callable, what: String, seconds := 30.0) -> void:
 func _frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
+
