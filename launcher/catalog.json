@@ -9,6 +9,16 @@
 			"run": {"windows": "unproven.exe", "linux": "unproven.x86_64"},
 			"icon": "launcher/games/unproven/icon.png",
 			"banner": "launcher/games/unproven/banner.jpg"
+		},
+		{
+			"id": "warbound-waters",
+			"name": "Warbound Waters",
+			"tagline": "The war at sea, 1942.",
+			"tag": "warbound-waters-v",
+			"platforms": ["windows"],
+			"run": {"windows": "WarboundWaters.exe"},
+			"icon": "launcher/games/warbound-waters/icon.png",
+			"banner": "launcher/games/warbound-waters/banner.jpg"
 		}
 	]
 }

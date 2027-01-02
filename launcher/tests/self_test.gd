@@ -26,7 +26,7 @@ func _run() -> void:
 	_helpers()
 	await _settled()
 	_check(feed.error == "" and feed.last_checked > 0.0, "the first check reached the test server (%s)" % feed.error)
-	_check(feed.games().size() == 1 and str(main.chosen.get("id", "")) == "unproven", "the catalog has Unproven, chosen")
+	_check(feed.games().size() == 2 and str(main.chosen.get("id", "")) == "unproven", "the catalog has both games, and Unproven is chosen")
 	_check(main._play.disabled, "nothing published: Play can't be pressed")
 
 	await _publish(1)
@@ -120,6 +120,36 @@ func _run() -> void:
 
 	_check(library.uninstall("unproven"), "uninstalling works")
 	_check(library.current("unproven") == "" and not DirAccess.dir_exists_absolute(Paths.data_dir().path_join("games/unproven")), "and leaves nothing")
+	await _windows_only()
+
+
+## Warbound Waters is made for Windows only.
+func _windows_only() -> void:
+	var feed: Feed = main.feed
+	var library: Library = main.library
+	_check(Feed.platforms({}) == Feed.PLATFORMS and Feed.platforms({"platforms": ["windows", "amiga"]}) == ["windows"], "the systems a game is made for")
+	library.set_setting("system", "linux")   # as left by someone who gets Unproven for Linux
+	main._choose(feed.games()[1])
+	main._refresh()
+	_check(str(main.chosen.get("id", "")) == "warbound-waters", "Warbound Waters can be chosen")
+	_check(main._system_menu.selected == 0 and main._system_menu.is_item_disabled(1) and main._system_menu.is_item_disabled(2), "only Windows is offered for it")
+	_check(main._play.text == "Play" and not main._play.disabled and "Not installed" in main._status.text, "and Play installs that (%s)" % main._status.text)
+	main._on_play()
+	await _until(func() -> bool: return library.current("warbound-waters") == "0.1.0" and library.job.is_empty(), "Warbound Waters installed", 120.0)
+	_check(library.executable(main.chosen, "0.1.0").ends_with("/WarboundWaters.exe"), "its program is there")
+	_check(library._running.has("warbound-waters"), "and Play started it once installed")
+	var pid := int(library._running.get("warbound-waters", 0))
+	await get_tree().create_timer(12.0 if "--real-warbound-waters" in OS.get_cmdline_user_args() else 1.0).timeout
+	if "--real-warbound-waters" in OS.get_cmdline_user_args():
+		_check(library.is_running("warbound-waters"), "the real game keeps running")
+		OS.execute("taskkill", ["/PID", str(pid), "/T", "/F"])   # with the program it started
+		var inner := library.folder("warbound-waters", "0.1.0").path_join("WarboundWaters/Binaries/Win64/WarboundWaters-Win64-Shipping.exe")
+		await _until(func() -> bool: return FileAccess.open(inner, FileAccess.READ_WRITE) != null, "the game let go of its files", 30.0)
+	await _until(func() -> bool: return not library.is_running("warbound-waters"), "the game ended", 10.0)
+	main._choose(feed.games()[0])
+	main._refresh()
+	_check(main._system_menu.selected == 1 and not main._system_menu.is_item_disabled(1), "Unproven is still shown for Linux")
+	_check(library.uninstall("warbound-waters"), "and Warbound Waters can be uninstalled")
 
 
 func _helpers() -> void:

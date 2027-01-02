@@ -155,6 +155,13 @@ func _choose() -> void:
 				releases[id] = release
 
 
+## The systems a game is made for: all of them, unless its entry in the catalog names fewer.
+static func platforms(game: Dictionary) -> Array:
+	var named: Variant = game.get("platforms")
+	var known := PLATFORMS.filter(func(one: String) -> bool: return named is Array and one in named)
+	return PLATFORMS if known.is_empty() else known
+
+
 ## {version, title, notes, date, page, files: {platform: {name, url, size, sha256}}, sums_url}.
 static func _release_of(one: Dictionary, version: String) -> Dictionary:
 	var files := {}

@@ -4,7 +4,8 @@
                             [--zip PLATFORM=ZIP]... [--notes TEXT | --notes-file FILE] [--replace] [--dry-run]
 
 GAME is an id from launcher/catalog.json ("unproven"), or "launcher". PLATFORM is windows, linux or
-macos, and every release has all three. What is given for each platform becomes one zip:
+macos. A release has all three, unless the game's "platforms" in the catalog names fewer (Warbound Waters is
+for Windows only). What is given for each platform becomes one zip:
   --folder  a whole exported game folder (its files at the top of the zip);
   --file    a single program (the launcher);
   --zip     a zip that is already right (Godot's macOS export), taken as it is.
@@ -110,11 +111,13 @@ def main():
         catalog = json.load(f)
     if args.game == "launcher":
         prefix, title, stem = "launcher-v", "Proving Grounds Launcher", "ProvingGrounds"
+        wanted = list(PLATFORMS)
     else:
         game = next((g for g in catalog["games"] if g["id"] == args.game), None)
         if game is None:
             fail("%s isn't in launcher/catalog.json" % args.game)
         prefix, title, stem = game["tag"], game["name"], game["name"].replace(" ", "")
+        wanted = game.get("platforms", list(PLATFORMS))
     tag = prefix + args.version
     folders, files, zips = pairs(args.folder, "folder"), pairs(args.file, "file"), pairs(args.zip, "zip")
     given = list(folders) + list(files) + list(zips)
@@ -122,9 +125,12 @@ def main():
         fail("nothing to publish: give --folder, --file or --zip")
     if len(given) != len(set(given)):
         fail("a platform was given twice")
-    missing = [platform for platform in PLATFORMS if platform not in given]
-    if missing:   # every release is for every system the launcher runs on
-        fail("this release has no %s version: give all of windows, linux and macos" % " or ".join(missing))
+    missing = [platform for platform in wanted if platform not in given]
+    if missing:   # a release that lacks a system would leave its players behind
+        fail("this release has no %s version: give all of %s" % (" or ".join(missing), ", ".join(wanted)))
+    extra = [platform for platform in given if platform not in wanted]
+    if extra:
+        fail("%s isn't made for %s: see its platforms in launcher/catalog.json" % (title, " or ".join(extra)))
 
     out = os.path.join(ROOT, "build", "publish", tag)
     shutil.rmtree(out, ignore_errors=True)

@@ -266,7 +266,6 @@ func _build_stage() -> Control:
 	for system: String in Paths.SYSTEMS:
 		var label := Paths.system_name(system)
 		_system_menu.add_item(label + (" (This Computer)" if system == Paths.platform() else ""))
-	_system_menu.select(Paths.SYSTEMS.find(_system()))
 	_system_menu.item_selected.connect(func(index: int) -> void:
 		library.set_setting("system", Paths.SYSTEMS[index])
 		_refresh()
@@ -553,6 +552,9 @@ func _refresh() -> void:
 	var id := str(chosen.id)
 	var name := str(chosen.get("name", id))
 	var system := _system()
+	for index in Paths.SYSTEMS.size():
+		_system_menu.set_item_disabled(index, not Paths.SYSTEMS[index] in Feed.platforms(chosen))
+	_system_menu.select(Paths.SYSTEMS.find(system))
 	var here := system == Paths.platform()   # off: the version for another computer, kept as a zip
 	var system_name := Paths.system_name(system)
 	var have := library.current(id, system)
@@ -795,10 +797,10 @@ func _on_feed_updated() -> void:
 func _auto_update() -> void:
 	if not bool(library.setting("auto_update", true)) or not library.job.is_empty() or feed.checking:
 		return
-	var systems: Array[String] = [Paths.platform()]
-	if _system() != Paths.platform():
-		systems.append(_system())
 	for game: Dictionary in feed.games():
+		var systems: Array[String] = [Paths.platform()]
+		if _system(game) != Paths.platform():
+			systems.append(_system(game))
 		var id := str(game.id)
 		var release: Dictionary = feed.releases.get(id, {})
 		for system in systems:
@@ -850,10 +852,14 @@ func _tick() -> void:
 	_was_playing = playing
 
 
-## The system chosen under Play: this computer's unless another was picked.
-func _system() -> String:
-	var system := str(library.setting("system", Paths.platform()))
-	return system if system in Paths.SYSTEMS else Paths.platform()
+## The system to get a game for: the one picked under Play, else this computer's. A game that isn't made
+## for that one gives this computer's, or the first it is made for.
+func _system(game: Dictionary = chosen) -> String:
+	var has := Feed.platforms(game)
+	for system: String in [str(library.setting("system", Paths.platform())), Paths.platform()]:
+		if system in has:
+			return system
+	return has[0]
 
 
 func _own_version() -> String:

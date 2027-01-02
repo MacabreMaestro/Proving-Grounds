@@ -1,6 +1,6 @@
 """Tests the launcher against a stand-in for GitHub on this computer.
 
-    python tools/test_launcher.py [--godot PATH] [--exported PATH_TO_NEW_LAUNCHER --old PATH_TO_OLD_LAUNCHER]
+    python tools/test_launcher.py [--godot PATH] [--warbound-waters ZIP] [--exported PATH_TO_NEW_LAUNCHER --old PATH_TO_OLD_LAUNCHER]
 
 Builds test releases of a game (each a zip with a small program in it), serves them the way GitHub
 does (the releases API with ETags, release files, the raw catalog), and runs the launcher's self
@@ -38,8 +38,9 @@ def sha256(path):
 class Fixtures:
     """The test releases. Step n shows the releases of the first n."""
 
-    def __init__(self, work, program):
+    def __init__(self, work, program, real_warbound=None):
         self.work = work
+        self.real_warbound = real_warbound
         self.files = os.path.join(work, "files")
         os.makedirs(self.files, exist_ok=True)
         self.step = 0
@@ -50,6 +51,21 @@ class Fixtures:
         self.game("0.2.19", program, wrong_sum=True)
         self.game("0.2.20", program, escape=True)
         self.launcher_release = None
+        self.windows_only = self.warbound_waters(program)
+
+    def warbound_waters(self, program):
+        """A release of a game that is only for Windows: `program` as WarboundWaters.exe, or the zip given with --warbound-waters."""
+        path = self.real_warbound
+        if not path:
+            path = os.path.join(self.files, "warbound-waters", "WarboundWaters-0.1.0-windows.zip")
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+                z.write(program, "WarboundWaters.exe")
+                z.writestr("WarboundWaters/Content/Paks/WarboundWaters.pak", "a stand-in")
+        sums = os.path.join(self.files, "warbound-waters-SHA256SUMS.txt")
+        with open(sums, "w", newline="\n") as f:
+            f.write("%s  WarboundWaters-0.1.0-windows.zip\n" % sha256(path))
+        return ("warbound-waters-v0.1.0", [("WarboundWaters-0.1.0-windows.zip", path, None), ("SHA256SUMS.txt", sums, None)], "Test")
 
     def game(self, version, program, digest=False, wrong_sum=False, escape=False):
         """A release with a Windows zip (`program` as unproven.exe) and a Linux zip (a stand-in)."""
@@ -76,6 +92,8 @@ class Fixtures:
     def listing(self):
         out = []
         shown = list(self.releases[: self.step])
+        if self.step:
+            shown.append(self.windows_only)
         if self.launcher_release:
             shown.append(self.launcher_release)
         for tag, assets, body in reversed(shown):
@@ -93,7 +111,7 @@ class Fixtures:
         return json.dumps(out).encode()
 
     def file_of(self, folder, name):
-        for tag, assets, _ in self.releases + ([self.launcher_release] if self.launcher_release else []):
+        for tag, assets, _ in self.releases + [self.windows_only] + ([self.launcher_release] if self.launcher_release else []):
             if tag == folder:
                 for asset_name, path, _ in assets:
                     if asset_name == name:
@@ -150,6 +168,8 @@ def self_test(godot, fixtures, work):
     data = os.path.join(work, "data")
     command = [godot, "--headless", "--path", os.path.join(ROOT, "launcher"), "--",
                "--self-test", "--feed=http://127.0.0.1:%d" % fixtures.port, "--data-dir=" + data.replace("\\", "/")]
+    if fixtures.real_warbound:
+        command.append("--real-warbound-waters")
     result = subprocess.run(command, capture_output=True, text=True, timeout=300, encoding="utf-8", errors="replace")
     lines = [l for l in (result.stdout + result.stderr).splitlines() if "SELF TEST" in l or l.startswith("  - ") or "SCRIPT ERROR" in l]
     print("\n".join(lines))
@@ -192,12 +212,13 @@ def main():
     parser.add_argument("--godot", default=os.environ.get("GODOT", DEFAULT_GODOT))
     parser.add_argument("--old", help="an exported launcher")
     parser.add_argument("--exported", help="an exported launcher with a higher version than --old")
+    parser.add_argument("--warbound-waters", help="Warbound Waters' real zip, to install and start in place of a stand-in")
     parser.add_argument("--work", help="a folder for the test files (else a new temporary one)")
     args = parser.parse_args()
     work = args.work or tempfile.mkdtemp(prefix="pg-test-")
     os.makedirs(work, exist_ok=True)
     program = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "hostname.exe")
-    fixtures = Fixtures(work, program)
+    fixtures = Fixtures(work, program, args.warbound_waters)
     server = serve(fixtures)
     ok = self_test(args.godot, fixtures, work)
     if args.old and args.exported:
